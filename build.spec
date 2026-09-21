@@ -60,7 +60,7 @@ app = BUNDLE(
     name='Not Another Strobel or Sinker.app',
     icon='icon.icns',
     bundle_identifier=None,
-    version='1.0',
+    version='1.1',
     # Without this, macOS restores this app's window to whatever frame it
     # last closed at (keyed to the bundle), which can be narrower than the
     # content needs and make widgets overlap.

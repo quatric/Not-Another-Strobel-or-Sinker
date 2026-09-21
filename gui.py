@@ -821,7 +821,7 @@ class DriveTab(ttk.Frame, ConsoleMixin):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"{APP_NAME} v1.0")
+        self.title(f"{APP_NAME} v1.1")
         self.minsize(900, 620)
         self.configure(padx=15, pady=15)
 
