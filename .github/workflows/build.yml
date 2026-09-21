@@ -42,7 +42,14 @@ jobs:
 
       - name: Install ffmpeg + rclone (macOS)
         if: runner.os == 'macOS'
-        run: brew install ffmpeg rclone
+        # homebrew-core's ffmpeg formula is built without libass, which
+        # means no `subtitles` filter (needed by the Reverse tab's
+        # burned-in subtitles) -- pull ffmpeg from the community tap that
+        # includes it instead.
+        run: |
+          brew install rclone
+          brew tap homebrew-ffmpeg/ffmpeg
+          brew install homebrew-ffmpeg/ffmpeg/ffmpeg
 
       - name: Install ffmpeg + rclone (Linux)
         if: runner.os == 'Linux'

@@ -3,9 +3,11 @@
 command-line tools (ffmpeg, rclone)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import tkinter as tk
 from fractions import Fraction
@@ -374,6 +376,323 @@ class PitchTab(ttk.Frame, ConsoleMixin):
             self.after(0, lambda: self.run_btn.config(state="normal"))
 
 
+class ReverseTab(ttk.Frame, ConsoleMixin):
+    """Plays a video backwards -- English audio, English subtitles burned
+    in -- without ever decoding the whole file into memory at once.
+
+    The source is split into short chunks with a stream-copy (no decode),
+    each chunk is reversed on its own (so only one short chunk's worth of
+    frames is ever buffered), and the reversed chunks are stream-copied
+    back together in reverse order. Pure Python + subprocess so it runs the
+    same way on Windows as everywhere else -- no shell scripts involved."""
+
+    UPSCALE_CHOICES = {
+        "Keep original resolution": None,
+        "Upscale to 1080p": 1080,
+        "Upscale to 2160p (4K)": 2160,
+    }
+
+    def __init__(self, parent, console):
+        ttk.Frame.__init__(self, parent, padding=10)
+        self.console = console
+        self.columnconfigure(1, weight=1)
+
+        ttk.Label(self, text="Input file:").grid(row=0, column=0, sticky="e", padx=5, pady=5)
+        self.input_var = tk.StringVar()
+        ttk.Entry(self, textvariable=self.input_var).grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        ttk.Button(self, text="Browse...", command=self.browse_in).grid(row=0, column=2, padx=5, pady=5)
+
+        ttk.Label(self, text="Output file:").grid(row=1, column=0, sticky="e", padx=5, pady=5)
+        self.output_var = tk.StringVar()
+        ttk.Entry(self, textvariable=self.output_var).grid(row=1, column=1, sticky="ew", padx=5, pady=5)
+        ttk.Button(self, text="Browse...", command=self.browse_out).grid(row=1, column=2, padx=5, pady=5)
+
+        ttk.Label(self, text="Resolution:").grid(row=2, column=0, sticky="e", padx=5, pady=5)
+        self.upscale_var = tk.StringVar(value="Keep original resolution")
+        ttk.Combobox(
+            self, textvariable=self.upscale_var, state="readonly",
+            values=list(self.UPSCALE_CHOICES.keys()),
+        ).grid(row=2, column=1, sticky="w", padx=5, pady=5)
+
+        self.burn_subs_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            self, text="Burn in English subtitles", variable=self.burn_subs_var,
+        ).grid(row=3, column=1, sticky="w", padx=5, pady=5)
+
+        chunk_frame = ttk.Frame(self)
+        chunk_frame.grid(row=4, column=1, sticky="w", padx=5, pady=5)
+        ttk.Label(chunk_frame, text="Chunk size (seconds):").pack(side=tk.LEFT)
+        self.chunk_var = tk.StringVar(value="1")
+        ttk.Entry(chunk_frame, textvariable=self.chunk_var, width=6).pack(side=tk.LEFT, padx=(5, 0))
+
+        ttk.Label(
+            self, wraplength=560, justify="left",
+            text="Reverses the video using the English audio track. The split "
+                 "happens on a stream copy (no decoding), and each short chunk "
+                 "is reversed on its own, so memory use stays bounded no "
+                 "matter how long the source is -- the whole file is never "
+                 "decoded at once. Because the initial split can only cut on "
+                 "existing keyframes, actual chunk lengths will be close to, "
+                 "but not exactly, the seconds entered above.",
+        ).grid(row=5, column=0, columnspan=3, sticky="w", padx=5, pady=(0, 10))
+
+        self.run_btn = ttk.Button(self, text="Reverse", command=self.run)
+        self.run_btn.grid(row=6, column=1, sticky="w", padx=5, pady=5)
+
+    def browse_in(self):
+        f = filedialog.askopenfilename(title="Select input video")
+        if f:
+            self.input_var.set(f)
+            root, _ = os.path.splitext(f)
+            self.output_var.set(root + ".reversed.mkv")
+
+    def browse_out(self):
+        f = filedialog.asksaveasfilename(title="Output file", defaultextension=".mkv")
+        if f:
+            self.output_var.set(f)
+
+    # -- SRT helpers -------------------------------------------------------
+    # Mirrors PitchTab.stretch_srt's approach: plain regex/text handling, no
+    # external subtitle library needed.
+
+    @staticmethod
+    def _parse_srt_ts(ts):
+        h, m, s_ms = ts.strip().split(":")
+        s, ms = s_ms.split(",")
+        return (int(h) * 3600 + int(m) * 60 + int(s)) * 1000 + int(ms)
+
+    @staticmethod
+    def _fmt_srt_ts(ms):
+        ms = max(0, ms)
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+    @classmethod
+    def _load_srt_cues(cls, path):
+        with open(path, "r", encoding="utf-8-sig", errors="ignore") as f:
+            content = f.read()
+        cues = []
+        for block in re.split(r"\n\s*\n", content.strip()):
+            lines = block.strip().splitlines()
+            time_idx = next((i for i, l in enumerate(lines) if "-->" in l), None)
+            if time_idx is None:
+                continue
+            start_str, end_str = [p.strip() for p in lines[time_idx].split("-->")]
+            end_str = end_str.split(" ")[0]
+            text = "\n".join(lines[time_idx + 1:])
+            cues.append((cls._parse_srt_ts(start_str), cls._parse_srt_ts(end_str), text))
+        return cues
+
+    @classmethod
+    def _write_srt_cues(cls, path, cues):
+        with open(path, "w", encoding="utf-8") as f:
+            for idx, (start, end, text) in enumerate(cues, 1):
+                f.write(f"{idx}\n{cls._fmt_srt_ts(start)} --> {cls._fmt_srt_ts(end)}\n{text}\n\n")
+
+    @staticmethod
+    def _reverse_cues(cues, duration_ms):
+        reversed_cues = [(duration_ms - end, duration_ms - start, text) for start, end, text in cues]
+        reversed_cues.sort(key=lambda c: c[0])
+        return reversed_cues
+
+    @staticmethod
+    def _slice_cues(cues, start_ms, end_ms):
+        out = []
+        for start, end, text in cues:
+            if end <= start_ms or start >= end_ms:
+                continue
+            out.append((max(start, start_ms) - start_ms, min(end, end_ms) - start_ms, text))
+        return out
+
+    @staticmethod
+    def _escape_filter_path(path):
+        # ffmpeg's filtergraph parser treats ':' and '\'' specially; forward
+        # slashes work as path separators on Windows too, which sidesteps
+        # having to also escape '\\'.
+        p = path.replace("\\", "/")
+        p = p.replace(":", r"\:").replace("'", r"\'")
+        return p
+
+    # -- pipeline ------------------------------------------------------------
+
+    def run(self):
+        inp = self.input_var.get().strip()
+        outp = self.output_var.get().strip()
+        if not inp or not os.path.isfile(inp):
+            messagebox.showwarning("Warning", "Please select a valid input file.")
+            return
+        if not outp:
+            messagebox.showwarning("Warning", "Please choose an output file.")
+            return
+        try:
+            chunk_seconds = float(self.chunk_var.get().strip())
+            if chunk_seconds <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showwarning("Warning", "Chunk size must be a positive number of seconds.")
+            return
+
+        target_height = self.UPSCALE_CHOICES[self.upscale_var.get()]
+        burn_subs = self.burn_subs_var.get()
+
+        self.run_btn.config(state="disabled")
+        threading.Thread(
+            target=self._convert, args=(inp, outp, chunk_seconds, target_height, burn_subs), daemon=True,
+        ).start()
+
+    def _probe_json(self, ffprobe, args):
+        r = subprocess.run([ffprobe, "-v", "error", "-of", "json"] + args, capture_output=True, text=True)
+        return json.loads(r.stdout or "{}")
+
+    def _convert(self, inp, outp, chunk_seconds, target_height, burn_subs):
+        log = lambda s: self.after(0, self.append_console, s)
+        try:
+            ffmpeg = resource_path("ffmpeg")
+            ffprobe = resource_path("ffprobe")
+        except FileNotFoundError as exc:
+            self.after(0, messagebox.showerror, "Error", str(exc))
+            self.after(0, lambda: self.run_btn.config(state="normal"))
+            return
+
+        workdir = tempfile.mkdtemp(prefix="nass_reverse_")
+        try:
+            duration = float(self._probe_json(
+                ffprobe, ["-show_entries", "format=duration", inp])["format"]["duration"])
+            duration_ms = round(duration * 1000)
+            log(f"duration: {duration:.3f}s\n")
+
+            audio_streams = self._probe_json(
+                ffprobe, ["-select_streams", "a",
+                          "-show_entries", "stream=index:stream_tags=language", inp],
+            ).get("streams", [])
+            eng_audio = next(
+                (s for s in audio_streams if s.get("tags", {}).get("language") == "eng"), None)
+            audio_idx = eng_audio["index"] if eng_audio else (
+                audio_streams[0]["index"] if audio_streams else None)
+            if audio_idx is None:
+                raise RuntimeError("no audio streams found in input")
+            log(f"audio stream index: {audio_idx}"
+                f"{' (English)' if eng_audio else ' (no English track found, using first)'}\n")
+
+            full_cues, reversed_cues = [], []
+            if burn_subs:
+                sub_streams = self._probe_json(
+                    ffprobe, ["-select_streams", "s",
+                              "-show_entries", "stream=index:stream_tags=language,title", inp],
+                ).get("streams", [])
+
+                def is_eng_non_forced(s):
+                    tags = s.get("tags", {})
+                    return tags.get("language") == "eng" and "forced" not in tags.get("title", "").lower()
+
+                sub = next((s for s in sub_streams if is_eng_non_forced(s)), None)
+                if sub is None:
+                    sub = next((s for s in sub_streams
+                                if s.get("tags", {}).get("language") == "eng"), None)
+                if sub is None:
+                    log("no English subtitle track found, continuing without subtitles\n")
+                else:
+                    log(f"subtitle stream index: {sub['index']}\n")
+                    full_srt = os.path.join(workdir, "full.srt")
+                    r = subprocess.run(
+                        [ffmpeg, "-v", "error", "-y", "-i", inp, "-map", f"0:{sub['index']}", full_srt],
+                        capture_output=True, text=True)
+                    if r.returncode == 0 and os.path.exists(full_srt):
+                        full_cues = self._load_srt_cues(full_srt)
+                        reversed_cues = self._reverse_cues(full_cues, duration_ms)
+                    else:
+                        log(r.stdout + r.stderr + "\n")
+
+            chunk_dir = os.path.join(workdir, "chunks")
+            os.makedirs(chunk_dir, exist_ok=True)
+            split_cmd = [
+                ffmpeg, "-v", "error", "-y", "-i", inp,
+                "-map", "0:v:0", "-map", f"0:{audio_idx}", "-c", "copy",
+                "-f", "segment", "-segment_time", str(chunk_seconds), "-reset_timestamps", "1",
+                os.path.join(chunk_dir, "chunk_%05d.mkv"),
+            ]
+            log("$ " + " ".join(split_cmd) + "\n")
+            r = subprocess.run(split_cmd, capture_output=True, text=True)
+            log(r.stdout + r.stderr)
+            if r.returncode != 0:
+                raise RuntimeError(f"splitting into chunks exited {r.returncode}")
+
+            chunk_files = sorted(
+                os.path.join(chunk_dir, n) for n in os.listdir(chunk_dir) if n.startswith("chunk_"))
+            n_chunks = len(chunk_files)
+            log(f"split into {n_chunks} chunks\n")
+
+            starts, lens = [], []
+            pos = 0.0
+            for f in chunk_files:
+                length = float(self._probe_json(
+                    ffprobe, ["-show_entries", "format=duration", f])["format"]["duration"])
+                starts.append(pos)
+                lens.append(length)
+                pos += length
+
+            rev_dir = os.path.join(workdir, "reversed")
+            os.makedirs(rev_dir, exist_ok=True)
+            concat_list = os.path.join(workdir, "concat.txt")
+
+            scale_filter = None
+            if target_height is not None:
+                scale_filter = f"scale=-2:{target_height}:flags=lanczos"
+
+            with open(concat_list, "w", encoding="utf-8") as clist:
+                for i in range(n_chunks - 1, -1, -1):
+                    start, length = starts[i], lens[i]
+                    end = start + length
+                    rev_start_ms = round((duration - end) * 1000)
+                    rev_end_ms = round((duration - start) * 1000)
+
+                    vf_parts = ["reverse"]
+                    if scale_filter:
+                        vf_parts.append(scale_filter)
+                    if reversed_cues:
+                        chunk_cues = self._slice_cues(reversed_cues, rev_start_ms, rev_end_ms)
+                        if chunk_cues:
+                            chunk_srt = os.path.join(workdir, f"chunk_sub_{i:05d}.srt")
+                            self._write_srt_cues(chunk_srt, chunk_cues)
+                            vf_parts.append(f"subtitles='{self._escape_filter_path(chunk_srt)}'")
+
+                    dst = os.path.join(rev_dir, f"rev_{i:05d}.mkv")
+                    cmd = [
+                        ffmpeg, "-v", "error", "-y", "-i", chunk_files[i],
+                        "-vf", ",".join(vf_parts), "-af", "areverse",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                        "-c:a", "aac", "-b:a", "192k",
+                        dst,
+                    ]
+                    log(f"chunk {i + 1}/{n_chunks}: orig[{start:.2f}s-{end:.2f}s]\n")
+                    r = subprocess.run(cmd, capture_output=True, text=True)
+                    if r.returncode != 0:
+                        log(r.stdout + r.stderr + "\n")
+                        raise RuntimeError(f"reversing chunk {i} exited {r.returncode}")
+
+                    clist.write(f"file '{self._escape_filter_path(dst)}'\n")
+                    os.remove(chunk_files[i])
+
+            os.makedirs(os.path.dirname(os.path.abspath(outp)) or ".", exist_ok=True)
+            concat_cmd = [
+                ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                "-i", concat_list, "-c", "copy", outp,
+            ]
+            log("$ " + " ".join(concat_cmd) + "\n")
+            proc = subprocess.Popen(concat_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            for line in proc.stdout:
+                log(line)
+            proc.wait()
+            log(f"\nProcess finished with exit code {proc.returncode}\n")
+        except Exception as exc:
+            log(f"\nError: {exc}\n")
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+            self.after(0, lambda: self.run_btn.config(state="normal"))
+
+
 class DriveTab(ttk.Frame, ConsoleMixin):
     """A thin, deliberately minimal wrapper around a bundled rclone binary:
     load a config, reauthenticate with Google if the login expired, upload
@@ -534,7 +853,10 @@ class App(tk.Tk):
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.console.config(yscrollcommand=scrollbar.set)
 
-        for label, cls in (("AtGames", AtGamesTab), ("Pitch", PitchTab), ("Drive", DriveTab)):
+        for label, cls in (
+            ("AtGames", AtGamesTab), ("Pitch", PitchTab),
+            ("Reverse", ReverseTab), ("Drive", DriveTab),
+        ):
             frame = cls(notebook, self.console)
             notebook.add(frame, text=label)
 
