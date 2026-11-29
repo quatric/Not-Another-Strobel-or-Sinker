@@ -96,3 +96,11 @@ quatricsoftware@gmail.com. No support will be provided for this tool.
 - [rclone](https://rclone.org)
 
 Copyright (c) 2026 quatric
+
+
+---
+
+## Contact
+
+- Email: quatricsoftware@gmail.com
+- Discord: https://discord.gg/GDsUqK498S
