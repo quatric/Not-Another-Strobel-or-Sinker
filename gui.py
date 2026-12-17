@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Not Another Strobel or Sinker -- a small tkinter front end over bundled
 command-line tools (ffmpeg, rclone)."""
+
 import json
 import os
 import re
@@ -71,14 +72,17 @@ class ConsoleMixin:
         def worker():
             try:
                 proc = subprocess.Popen(
-                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, bufsize=1, env=env,
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                    env=env,
                 )
                 for line in proc.stdout:
                     self.after(0, self.append_console, line)
                 proc.wait()
-                self.after(0, self.append_console,
-                           f"\nProcess finished with exit code {proc.returncode}\n")
+                self.after(0, self.append_console, f"\nProcess finished with exit code {proc.returncode}\n")
             except Exception as exc:
                 self.after(0, self.append_console, f"\nError: {exc}\n")
             finally:
@@ -96,11 +100,16 @@ class AtGamesTab(ttk.Frame, ConsoleMixin):
     it also runs on Windows, which has no bash by default."""
 
     DEEP_FRY_ARGS = [
-        "-vf", "scale=iw/8:ih/8,scale=iw*8:ih*8:flags=neighbor",
-        "-af", "asetrate=44100*0.8408964153,aresample=44100,atempo=1.1892071150,"
-               "compand=attacks=0:decays=0:points=-90/0|0/0|90/0,volume=500,"
-               "acrusher=level_in=64:bits=2:mode=log",
-        "-b:v", "30k", "-r", "12",
+        "-vf",
+        "scale=iw/8:ih/8,scale=iw*8:ih*8:flags=neighbor",
+        "-af",
+        "asetrate=44100*0.8408964153,aresample=44100,atempo=1.1892071150,"
+        "compand=attacks=0:decays=0:points=-90/0|0/0|90/0,volume=500,"
+        "acrusher=level_in=64:bits=2:mode=log",
+        "-b:v",
+        "30k",
+        "-r",
+        "12",
     ]
 
     # "G Major" is the classic YTP disaster effect: inverted video colors
@@ -131,17 +140,22 @@ class AtGamesTab(ttk.Frame, ConsoleMixin):
         ttk.Label(self, text="Effect:").grid(row=1, column=0, sticky="e", padx=5, pady=5)
         self.effect_var = tk.StringVar(value="AtGames")
         ttk.Combobox(
-            self, textvariable=self.effect_var, state="readonly", values=self.EFFECTS,
+            self,
+            textvariable=self.effect_var,
+            state="readonly",
+            values=self.EFFECTS,
         ).grid(row=1, column=1, sticky="w", padx=5, pady=5)
 
         ttk.Label(
-            self, wraplength=520, justify="left",
+            self,
+            wraplength=520,
+            justify="left",
             text="AtGames pixelates the video and crushes the audio, same as "
-                 "atgame1. The G Major effects invert the video's colors and "
-                 "run the audio through a chain of pitch shifts (0 & 5 "
-                 "semitones for G Major 4, 0 & 3 for G Major 7); the Reverse "
-                 "variants play the clip backwards through the same chain. "
-                 "Output is written next to the input.",
+            "atgame1. The G Major effects invert the video's colors and "
+            "run the audio through a chain of pitch shifts (0 & 5 "
+            "semitones for G Major 4, 0 & 3 for G Major 7); the Reverse "
+            "variants play the clip backwards through the same chain. "
+            "Output is written next to the input.",
         ).grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=(0, 10))
 
         self.run_btn = ttk.Button(self, text="Run", command=self.run)
@@ -172,7 +186,7 @@ class AtGamesTab(ttk.Frame, ConsoleMixin):
         if effect == "AtGames":
             return cls.DEEP_FRY_ARGS
         reverse = effect.startswith("Reverse ")
-        g_major_name = effect[len("Reverse "):] if reverse else effect
+        g_major_name = effect[len("Reverse ") :] if reverse else effect
         audio = cls.pitch_chain(cls.G_MAJOR_SEMITONES[g_major_name])
         video = "negate"
         if reverse:
@@ -215,7 +229,9 @@ class PitchTab(ttk.Frame, ConsoleMixin):
         ttk.Label(self, text="Direction:").grid(row=1, column=0, sticky="e", padx=5, pady=5)
         self.direction_var = tk.StringVar(value="NTSC to PAL (speed up)")
         ttk.Combobox(
-            self, textvariable=self.direction_var, state="readonly",
+            self,
+            textvariable=self.direction_var,
+            state="readonly",
             values=["NTSC to PAL (speed up)", "PAL to NTSC (slow down)"],
         ).grid(row=1, column=1, sticky="w", padx=5, pady=5)
 
@@ -225,12 +241,14 @@ class PitchTab(ttk.Frame, ConsoleMixin):
         ttk.Button(self, text="Browse...", command=self.browse_out).grid(row=2, column=2, padx=5, pady=5)
 
         ttk.Label(
-            self, wraplength=520, justify="left",
+            self,
+            wraplength=520,
+            justify="left",
             text="Ratio used: 25025/24000 (25 fps PAL vs 24000/1001 fps NTSC film "
-                 "rate). Video and audio are re-timed together (genuine pitch "
-                 "shift, not a tempo-corrected speed change) and every subtitle "
-                 "stream's timestamps are stretched by the same ratio so they "
-                 "stay in sync.",
+            "rate). Video and audio are re-timed together (genuine pitch "
+            "shift, not a tempo-corrected speed change) and every subtitle "
+            "stream's timestamps are stretched by the same ratio so they "
+            "stay in sync.",
         ).grid(row=3, column=0, columnspan=3, sticky="w", padx=5, pady=(0, 10))
 
         self.run_btn = ttk.Button(self, text="Convert", command=self.run)
@@ -270,8 +288,7 @@ class PitchTab(ttk.Frame, ConsoleMixin):
         ratio_f = float(ratio)
 
         def repl(m):
-            return (f"{fmt(parse(m.group(1)) * ratio_f)} --> "
-                    f"{fmt(parse(m.group(2)) * ratio_f)}")
+            return f"{fmt(parse(m.group(1)) * ratio_f)} --> {fmt(parse(m.group(2)) * ratio_f)}"
 
         return pattern.sub(repl, text)
 
@@ -309,10 +326,20 @@ class PitchTab(ttk.Frame, ConsoleMixin):
         try:
             # 1. how many subtitle streams does the input have?
             probe = subprocess.run(
-                [ffprobe, "-v", "error", "-select_streams", "s",
-                 "-show_entries", "stream=index:stream_tags=language",
-                 "-of", "json", inp],
-                capture_output=True, text=True,
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "s",
+                    "-show_entries",
+                    "stream=index:stream_tags=language",
+                    "-of",
+                    "json",
+                    inp,
+                ],
+                capture_output=True,
+                text=True,
             )
             log(probe.stdout + probe.stderr)
             streams = json.loads(probe.stdout or "{}").get("streams", [])
@@ -320,11 +347,29 @@ class PitchTab(ttk.Frame, ConsoleMixin):
             video_audio = os.path.join(workdir, "video_audio.mkv")
             setpts_ratio = f"{ratio.numerator}/{ratio.denominator}"
             cmd = [
-                ffmpeg, "-y", "-i", inp, "-map", "0:v", "-map", "0:a",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "17",
-                "-filter:v", f"setpts=({setpts_ratio})*(PTS-STARTPTS)",
-                "-filter:a", f"asetrate=48000/({setpts_ratio}),aresample=48000",
-                "-c:a", "aac", "-b:a", "256k", video_audio,
+                ffmpeg,
+                "-y",
+                "-i",
+                inp,
+                "-map",
+                "0:v",
+                "-map",
+                "0:a",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "medium",
+                "-crf",
+                "17",
+                "-filter:v",
+                f"setpts=({setpts_ratio})*(PTS-STARTPTS)",
+                "-filter:a",
+                f"asetrate=48000/({setpts_ratio}),aresample=48000",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "256k",
+                video_audio,
             ]
             log("$ " + " ".join(cmd) + "\n")
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -410,13 +455,17 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
         ttk.Label(self, text="Resolution:").grid(row=2, column=0, sticky="e", padx=5, pady=5)
         self.upscale_var = tk.StringVar(value="Keep original resolution")
         ttk.Combobox(
-            self, textvariable=self.upscale_var, state="readonly",
+            self,
+            textvariable=self.upscale_var,
+            state="readonly",
             values=list(self.UPSCALE_CHOICES.keys()),
         ).grid(row=2, column=1, sticky="w", padx=5, pady=5)
 
         self.burn_subs_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            self, text="Burn in English subtitles", variable=self.burn_subs_var,
+            self,
+            text="Burn in English subtitles",
+            variable=self.burn_subs_var,
         ).grid(row=3, column=1, sticky="w", padx=5, pady=5)
 
         chunk_frame = ttk.Frame(self)
@@ -426,14 +475,16 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
         ttk.Entry(chunk_frame, textvariable=self.chunk_var, width=6).pack(side=tk.LEFT, padx=(5, 0))
 
         ttk.Label(
-            self, wraplength=560, justify="left",
+            self,
+            wraplength=560,
+            justify="left",
             text="Reverses the video using the English audio track. The split "
-                 "happens on a stream copy (no decoding), and each short chunk "
-                 "is reversed on its own, so memory use stays bounded no "
-                 "matter how long the source is -- the whole file is never "
-                 "decoded at once. Because the initial split can only cut on "
-                 "existing keyframes, actual chunk lengths will be close to, "
-                 "but not exactly, the seconds entered above.",
+            "happens on a stream copy (no decoding), and each short chunk "
+            "is reversed on its own, so memory use stays bounded no "
+            "matter how long the source is -- the whole file is never "
+            "decoded at once. Because the initial split can only cut on "
+            "existing keyframes, actual chunk lengths will be close to, "
+            "but not exactly, the seconds entered above.",
         ).grid(row=5, column=0, columnspan=3, sticky="w", padx=5, pady=(0, 10))
 
         self.run_btn = ttk.Button(self, text="Reverse", command=self.run)
@@ -481,7 +532,7 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
                 continue
             start_str, end_str = [p.strip() for p in lines[time_idx].split("-->")]
             end_str = end_str.split(" ")[0]
-            text = "\n".join(lines[time_idx + 1:])
+            text = "\n".join(lines[time_idx + 1 :])
             cues.append((cls._parse_srt_ts(start_str), cls._parse_srt_ts(end_str), text))
         return cues
 
@@ -539,7 +590,9 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
 
         self.run_btn.config(state="disabled")
         threading.Thread(
-            target=self._convert, args=(inp, outp, chunk_seconds, target_height, burn_subs), daemon=True,
+            target=self._convert,
+            args=(inp, outp, chunk_seconds, target_height, burn_subs),
+            daemon=True,
         ).start()
 
     def _probe_json(self, ffprobe, args):
@@ -558,29 +611,28 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
 
         workdir = tempfile.mkdtemp(prefix="nass_reverse_")
         try:
-            duration = float(self._probe_json(
-                ffprobe, ["-show_entries", "format=duration", inp])["format"]["duration"])
+            duration = float(self._probe_json(ffprobe, ["-show_entries", "format=duration", inp])["format"]["duration"])
             duration_ms = round(duration * 1000)
             log(f"duration: {duration:.3f}s\n")
 
             audio_streams = self._probe_json(
-                ffprobe, ["-select_streams", "a",
-                          "-show_entries", "stream=index:stream_tags=language", inp],
+                ffprobe,
+                ["-select_streams", "a", "-show_entries", "stream=index:stream_tags=language", inp],
             ).get("streams", [])
-            eng_audio = next(
-                (s for s in audio_streams if s.get("tags", {}).get("language") == "eng"), None)
-            audio_idx = eng_audio["index"] if eng_audio else (
-                audio_streams[0]["index"] if audio_streams else None)
+            eng_audio = next((s for s in audio_streams if s.get("tags", {}).get("language") == "eng"), None)
+            audio_idx = eng_audio["index"] if eng_audio else (audio_streams[0]["index"] if audio_streams else None)
             if audio_idx is None:
                 raise RuntimeError("no audio streams found in input")
-            log(f"audio stream index: {audio_idx}"
-                f"{' (English)' if eng_audio else ' (no English track found, using first)'}\n")
+            log(
+                f"audio stream index: {audio_idx}"
+                f"{' (English)' if eng_audio else ' (no English track found, using first)'}\n"
+            )
 
             full_cues, reversed_cues = [], []
             if burn_subs:
                 sub_streams = self._probe_json(
-                    ffprobe, ["-select_streams", "s",
-                              "-show_entries", "stream=index:stream_tags=language,title", inp],
+                    ffprobe,
+                    ["-select_streams", "s", "-show_entries", "stream=index:stream_tags=language,title", inp],
                 ).get("streams", [])
 
                 def is_eng_non_forced(s):
@@ -589,8 +641,7 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
 
                 sub = next((s for s in sub_streams if is_eng_non_forced(s)), None)
                 if sub is None:
-                    sub = next((s for s in sub_streams
-                                if s.get("tags", {}).get("language") == "eng"), None)
+                    sub = next((s for s in sub_streams if s.get("tags", {}).get("language") == "eng"), None)
                 if sub is None:
                     log("no English subtitle track found, continuing without subtitles\n")
                 else:
@@ -598,7 +649,9 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
                     full_srt = os.path.join(workdir, "full.srt")
                     r = subprocess.run(
                         [ffmpeg, "-v", "error", "-y", "-i", inp, "-map", f"0:{sub['index']}", full_srt],
-                        capture_output=True, text=True)
+                        capture_output=True,
+                        text=True,
+                    )
                     if r.returncode == 0 and os.path.exists(full_srt):
                         full_cues = self._load_srt_cues(full_srt)
                         reversed_cues = self._reverse_cues(full_cues, duration_ms)
@@ -608,9 +661,24 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
             chunk_dir = os.path.join(workdir, "chunks")
             os.makedirs(chunk_dir, exist_ok=True)
             split_cmd = [
-                ffmpeg, "-v", "error", "-y", "-i", inp,
-                "-map", "0:v:0", "-map", f"0:{audio_idx}", "-c", "copy",
-                "-f", "segment", "-segment_time", str(chunk_seconds), "-reset_timestamps", "1",
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                inp,
+                "-map",
+                "0:v:0",
+                "-map",
+                f"0:{audio_idx}",
+                "-c",
+                "copy",
+                "-f",
+                "segment",
+                "-segment_time",
+                str(chunk_seconds),
+                "-reset_timestamps",
+                "1",
                 os.path.join(chunk_dir, "chunk_%05d.mkv"),
             ]
             log("$ " + " ".join(split_cmd) + "\n")
@@ -619,16 +687,14 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
             if r.returncode != 0:
                 raise RuntimeError(f"splitting into chunks exited {r.returncode}")
 
-            chunk_files = sorted(
-                os.path.join(chunk_dir, n) for n in os.listdir(chunk_dir) if n.startswith("chunk_"))
+            chunk_files = sorted(os.path.join(chunk_dir, n) for n in os.listdir(chunk_dir) if n.startswith("chunk_"))
             n_chunks = len(chunk_files)
             log(f"split into {n_chunks} chunks\n")
 
             starts, lens = [], []
             pos = 0.0
             for f in chunk_files:
-                length = float(self._probe_json(
-                    ffprobe, ["-show_entries", "format=duration", f])["format"]["duration"])
+                length = float(self._probe_json(ffprobe, ["-show_entries", "format=duration", f])["format"]["duration"])
                 starts.append(pos)
                 lens.append(length)
                 pos += length
@@ -660,10 +726,26 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
 
                     dst = os.path.join(rev_dir, f"rev_{i:05d}.mkv")
                     cmd = [
-                        ffmpeg, "-v", "error", "-y", "-i", chunk_files[i],
-                        "-vf", ",".join(vf_parts), "-af", "areverse",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                        "-c:a", "aac", "-b:a", "192k",
+                        ffmpeg,
+                        "-v",
+                        "error",
+                        "-y",
+                        "-i",
+                        chunk_files[i],
+                        "-vf",
+                        ",".join(vf_parts),
+                        "-af",
+                        "areverse",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-crf",
+                        "18",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
                         dst,
                     ]
                     log(f"chunk {i + 1}/{n_chunks}: orig[{start:.2f}s-{end:.2f}s]\n")
@@ -677,8 +759,19 @@ class ReverseTab(ttk.Frame, ConsoleMixin):
 
             os.makedirs(os.path.dirname(os.path.abspath(outp)) or ".", exist_ok=True)
             concat_cmd = [
-                ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0",
-                "-i", concat_list, "-c", "copy", outp,
+                ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                concat_list,
+                "-c",
+                "copy",
+                outp,
             ]
             log("$ " + " ".join(concat_cmd) + "\n")
             proc = subprocess.Popen(concat_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -709,14 +802,13 @@ class DriveTab(ttk.Frame, ConsoleMixin):
 
         ttk.Label(self, text="Config:").grid(row=0, column=0, sticky="e", padx=5, pady=5)
         ttk.Label(self, text=self.config_path, wraplength=420, justify="left").grid(
-            row=0, column=1, columnspan=2, sticky="w", padx=5, pady=5)
+            row=0, column=1, columnspan=2, sticky="w", padx=5, pady=5
+        )
 
         top_btns = ttk.Frame(self)
         top_btns.grid(row=1, column=1, sticky="w", padx=5, pady=5)
-        ttk.Button(top_btns, text="Load config...", command=self.import_conf).pack(
-            side=tk.LEFT, padx=(0, 5))
-        ttk.Button(top_btns, text="Reauthenticate with Google", command=self.reauthenticate).pack(
-            side=tk.LEFT)
+        ttk.Button(top_btns, text="Load config...", command=self.import_conf).pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Button(top_btns, text="Reauthenticate with Google", command=self.reauthenticate).pack(side=tk.LEFT)
 
         ttk.Label(self, text="Account:").grid(row=2, column=0, sticky="e", padx=5, pady=5)
         self.remote_var = tk.StringVar()
@@ -762,8 +854,7 @@ class DriveTab(ttk.Frame, ConsoleMixin):
             rclone = resource_path("rclone")
         except FileNotFoundError:
             return
-        r = subprocess.run([rclone, "listremotes", "--config", self.config_path],
-                            capture_output=True, text=True)
+        r = subprocess.run([rclone, "listremotes", "--config", self.config_path], capture_output=True, text=True)
         remotes = [line.strip() for line in r.stdout.splitlines() if line.strip()]
         self.remote_cb["values"] = remotes
         if remotes and not self.remote_var.get():
@@ -846,16 +937,19 @@ class App(tk.Tk):
         ttk.Label(self, text="Console Output:").pack(anchor="w", pady=(10, 0))
         console_frame = ttk.Frame(self)
         console_frame.pack(fill=tk.BOTH, expand=True)
-        self.console = tk.Text(console_frame, height=10, state="disabled",
-                                bg="#1e1e1e", fg="#cccccc", font=("Menlo", 12))
+        self.console = tk.Text(
+            console_frame, height=10, state="disabled", bg="#1e1e1e", fg="#cccccc", font=("Menlo", 12)
+        )
         self.console.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(console_frame, command=self.console.yview)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.console.config(yscrollcommand=scrollbar.set)
 
         for label, cls in (
-            ("AtGames", AtGamesTab), ("Pitch", PitchTab),
-            ("Reverse", ReverseTab), ("Drive", DriveTab),
+            ("AtGames", AtGamesTab),
+            ("Pitch", PitchTab),
+            ("Reverse", ReverseTab),
+            ("Drive", DriveTab),
         ):
             frame = cls(notebook, self.console)
             notebook.add(frame, text=label)
