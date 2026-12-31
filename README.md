@@ -95,7 +95,7 @@ quatricsoftware@gmail.com. No support will be provided for this tool.
 - [FFmpeg](https://ffmpeg.org)
 - [rclone](https://rclone.org)
 
-Copyright (c) 2026 quatric
+Copyright (c) 2026-2027 quatric
 
 
 ---
